@@ -221,8 +221,8 @@
 </div>
 
 <div id="selPopover" class="sel-popover">
-  <button class="hl-main" onmousedown="event.preventDefault(); commitHighlight(true)">하이라이트 + 메모</button>
-  <button onmousedown="event.preventDefault(); commitHighlight(false)">하이라이트만</button>
+  <button class="hl-main" onpointerdown="event.preventDefault()" onclick="commitHighlight(true)">하이라이트 + 메모</button>
+  <button onpointerdown="event.preventDefault()" onclick="commitHighlight(false)">하이라이트만</button>
 </div>
 
 <script>
@@ -518,27 +518,58 @@
     if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); card.style.background = '#FFFBEB'; setTimeout(() => { card.style.background = ''; }, 1400); }
   }
 
-  document.addEventListener('mouseup', () => {
+  let selTimer = null;
+  function updateSelectionPopover() {
     if (isEditing) return;
-    setTimeout(() => {
-      const sel = window.getSelection();
-      const pop = document.getElementById('selPopover');
-      if (!sel || sel.isCollapsed || !sel.toString().trim()) { pop.classList.remove('open'); return; }
-      const range = sel.getRangeAt(0);
-      const sEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
-      const eEl = range.endContainer.nodeType === 3 ? range.endContainer.parentElement : range.endContainer;
-      const sb = sEl ? sEl.closest('[data-bidx]') : null;
-      const eb = eEl ? eEl.closest('[data-bidx]') : null;
-      if (!sb || sb !== eb) { pop.classList.remove('open'); return; }
-      const sOff = getTextOffset(sb, range.startContainer, range.startOffset);
-      const eOff = getTextOffset(sb, range.endContainer, range.endOffset);
-      if (sOff >= eOff) { pop.classList.remove('open'); return; }
-      pendingSel = { blockIdx: Number(sb.dataset.bidx), startOffset: sOff, endOffset: eOff, quote: sel.toString().trim().slice(0, 140) };
+    const sel = window.getSelection();
+    const pop = document.getElementById('selPopover');
+    if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+      pop.classList.remove('open');
+      pendingSel = null;
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const sEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+    const eEl = range.endContainer.nodeType === 3 ? range.endContainer.parentElement : range.endContainer;
+    const sb = sEl ? sEl.closest('#docStage [data-bidx]') : null;
+    const eb = eEl ? eEl.closest('#docStage [data-bidx]') : null;
+    if (!sb) { pop.classList.remove('open'); pendingSel = null; return; }
+
+    const sOff = getTextOffset(sb, range.startContainer, range.startOffset);
+    let eOff = (eb === sb) ? getTextOffset(sb, range.endContainer, range.endOffset) : sb.textContent.length;
+    if (sOff >= eOff) { pop.classList.remove('open'); pendingSel = null; return; }
+
+    pendingSel = {
+      blockIdx: Number(sb.dataset.bidx),
+      startOffset: sOff,
+      endOffset: eOff,
+      quote: sb.textContent.slice(sOff, eOff).trim().slice(0, 140)
+    };
+
+    const isTouchOrNarrow = ('ontouchstart' in window) || window.innerWidth <= 860;
+    if (isTouchOrNarrow) {
+      pop.style.top = 'auto';
+      pop.style.bottom = '16px';
+      pop.style.left = '50%';
+      pop.style.transform = 'translateX(-50%)';
+    } else {
       const rect = range.getBoundingClientRect();
+      pop.style.bottom = 'auto';
+      pop.style.transform = 'none';
       pop.style.top = Math.max(52, rect.top - 42) + 'px';
       pop.style.left = Math.min(window.innerWidth - 230, Math.max(12, rect.left)) + 'px';
-      pop.classList.add('open');
-    }, 10);
+    }
+    pop.classList.add('open');
+  }
+
+  document.addEventListener('mouseup', () => setTimeout(updateSelectionPopover, 20));
+  document.addEventListener('touchend', (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest('#selPopover')) return;
+    setTimeout(updateSelectionPopover, 120);
+  });
+  document.addEventListener('selectionchange', () => {
+    clearTimeout(selTimer);
+    selTimer = setTimeout(updateSelectionPopover, 180);
   });
 
   function commitHighlight(withNote) {
@@ -595,6 +626,7 @@
 
   async function fetchAll(quiet = false) {
     if (isEditing) return;
+    if (quiet && pendingSel) return;
     try {
       if (!quiet) setSyncText('동기화 중...');
       const res = await fetch(`${API_URL}?action=getDoc&docId=${encodeURIComponent(DOC_ID)}&_t=${Date.now()}`);
