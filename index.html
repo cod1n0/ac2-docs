@@ -103,6 +103,34 @@
     color: #FFFFFF;
   }
   .btn.dark:hover { background: #3A3A3A; }
+  .btn.danger { border-color: #991B1B; color: #991B1B; }
+  .btn.danger:hover { background: #FEF2F2; }
+  .btn.danger-fill { background: #991B1B; border-color: #991B1B; color: #FFFFFF; }
+  .btn.danger-fill:hover { background: #7F1D1D; }
+  .missing-badge {
+    display: inline-block;
+    background: #FEE2E2;
+    color: #991B1B;
+    font-family: 'Noto Sans KR', sans-serif;
+    font-size: 7.5pt;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 2px;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+    display: none; align-items: center; justify-content: center; z-index: 1000;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    background: #FFFFFF; width: min(440px, 92vw); padding: 18px 20px;
+    border: 1px solid #333333; box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+  }
+  .modal-box h3 { margin: 0 0 8px 0; font-size: 11pt; }
+  .modal-box p { margin: 0 0 14px 0; font-size: 9pt; color: #444444; line-height: 1.6; }
+  .modal-btns { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 
   table.board-table {
     width: 100%;
@@ -204,11 +232,11 @@
     <thead>
       <tr>
         <th class="center" style="width:7%;">번호</th>
-        <th style="width:43%;">문서 제목</th>
-        <th class="center" style="width:13%;">작성자</th>
-        <th class="center" style="width:14%;">수정 시각</th>
-        <th class="center" style="width:9%;">메모</th>
-        <th class="center" style="width:14%;">바로가기</th>
+        <th style="width:39%;">문서 제목</th>
+        <th class="center" style="width:12%;">작성자</th>
+        <th class="center" style="width:13%;">수정 시각</th>
+        <th class="center" style="width:8%;">메모</th>
+        <th class="center" style="width:21%;">바로가기</th>
       </tr>
     </thead>
     <tbody id="docRows">
@@ -219,6 +247,18 @@
   <div class="info-note">
     <span class="info-icon">i</span>
     <span>문서를 클릭하면 고유 링크로 열립니다. 열린 화면에서 실시간 본문 편집과 공동 하이라이트, 메모 작성이 가능합니다.</span>
+  </div>
+</div>
+
+<div id="delModal" class="modal-backdrop">
+  <div class="modal-box">
+    <h3>문서 삭제 확인</h3>
+    <p id="delModalText"></p>
+    <div class="modal-btns">
+      <button class="btn" onclick="closeDelModal()">취소</button>
+      <button class="btn danger" onclick="confirmDeleteDoc(false)">게시판에서만 삭제</button>
+      <button id="delDriveBtn" class="btn danger-fill" onclick="confirmDeleteDoc(true)">게시판 + 드라이브 휴지통 삭제</button>
+    </div>
   </div>
 </div>
 
@@ -263,11 +303,14 @@
     tbody.innerHTML = filtered.map((d, idx) => {
       const no = filtered.length - idx;
       const href = 'view.html?doc=' + encodeURIComponent(d.docId);
+      const missingBadge = d.driveMissing
+        ? '<span class="missing-badge" title="구글 드라이브 원본 폴더에서 파일이 이동되거나 삭제되었습니다">드라이브 원본 없음</span>'
+        : '';
       return `
         <tr>
           <td class="center">${no}</td>
           <td>
-            <a class="doc-link" href="${href}">${esc(d.title)}</a>
+            <a class="doc-link" href="${href}">${esc(d.title)}</a>${missingBadge}
             <span class="doc-id-sub">${esc(d.docId)}</span>
           </td>
           <td class="center">${esc(d.author || '-')}</td>
@@ -276,10 +319,45 @@
           <td class="center">
             <a class="btn dark" href="${href}">열기</a>
             <button class="btn" onclick="copyLink('${esc(d.docId)}')">복사</button>
+            <button class="btn danger" onclick="openDelModal('${esc(d.docId)}', '${esc(d.title)}', ${Boolean(d.driveMissing)})">삭제</button>
           </td>
         </tr>
       `;
     }).join('');
+  }
+
+  let pendingDelDocId = '';
+  function openDelModal(docId, title, isMissing) {
+    pendingDelDocId = docId;
+    const isDrive = docId.startsWith('gdrive-') && !isMissing;
+    document.getElementById('delModalText').innerHTML =
+      `<strong>${esc(title)}</strong> 문서를 정말 삭제할까요?` +
+      (isDrive ? '<br>구글 드라이브 원본 파일도 함께 휴지통으로 옮길지 선택해 주세요.' : '');
+    document.getElementById('delDriveBtn').style.display = isDrive ? 'inline-block' : 'none';
+    document.getElementById('delModal').classList.add('open');
+  }
+  function closeDelModal() {
+    pendingDelDocId = '';
+    document.getElementById('delModal').classList.remove('open');
+  }
+  async function confirmDeleteDoc(alsoDeleteDrive) {
+    if (!pendingDelDocId) return;
+    if (alsoDeleteDrive && !confirm('구글 드라이브의 원본 파일도 휴지통으로 이동됩니다. 정말 진행할까요?')) {
+      return;
+    }
+    const docId = pendingDelDocId;
+    closeDelModal();
+    document.getElementById('statusText').textContent = '삭제 처리 중...';
+    try {
+      await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'deleteDoc', docId, alsoDeleteDrive })
+      });
+      await loadDocs();
+    } catch (e) {
+      alert('삭제 중 오류가 발생했습니다: ' + e.message);
+    }
   }
 
   async function loadDocs() {
