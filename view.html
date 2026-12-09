@@ -62,6 +62,8 @@
   .spec-grid { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1.3px solid #444444; margin-top: 4px; }
   .spec-col { padding: 0 10px 10px 10px; text-align: center; border-right: 1px solid #999999; display: flex; flex-direction: column; align-items: center; }
   .spec-col:last-child { border-right: none; }
+  .spec-tag-slot { width: 100%; height: 20px; display: flex; align-items: flex-end; justify-content: flex-start; padding: 4px 2px 0 2px; }
+  .spec-tag { display: inline-block; font-family: 'Noto Sans KR', sans-serif; font-size: 7.2pt; font-weight: 600; color: #333333; background: #EAEAEA; border: 1px solid #CCCCCC; border-radius: 3px; padding: 1px 6px; line-height: 1.3; }
   .spec-head { width: 100%; text-align: left; font-size: 9.6pt; font-weight: 700; color: #222222; padding: 6px 2px 5px 2px; border-bottom: 1px solid #CCCCCC; margin-bottom: 8px; }
   .spec-sub { font-size: 8.8pt; color: #333333; line-height: 1.45; }
   .spec-arrow { font-size: 8.5pt; color: #666666; margin: 3px 0; }
@@ -179,6 +181,7 @@
     .cols-2 { grid-template-columns: 1fr; gap: 14px; }
     .spec-grid { grid-template-columns: 1fr; border-top: none; gap: 12px; }
     .spec-col { border-right: none; border: 1px solid #CCCCCC; padding: 10px 14px 14px 14px; }
+    .spec-tag-slot:empty { display: none; }
     .spec-items { min-height: auto; margin-bottom: 6px; }
     .spec-circle { width: 118px; height: 118px; }
     table.open-table { display: block; overflow-x: auto; white-space: nowrap; }
