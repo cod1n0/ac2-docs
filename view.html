@@ -259,6 +259,7 @@
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbxYpLhIpXEAelwnwhXxrSh3HTTSsF2RGIBIEZ-uTM5dNYKMuJgq9593brAyzJVsDYg/exec';
   const DOC_ID = new URLSearchParams(location.search).get('doc') || '2026-12-09-ac2-plan';
+  const LOCK_QUOTE = '__EDIT_LOCK__';
   const EDITABLE_SEL = '.header-title, .header-meta-row, .header-thesis, .header-author, .sec-head, .lead-line, p.prose, p.plain, .vbar-lead, .col-title, .sub-item-head, .clean-list li, table.open-table th, table.open-table td, .fig-title, .info-note span:last-child, .agenda-title, .agenda-desc, .doc-footer, .spec-head, .spec-sub, .spec-items, .spec-tag, .spec-circle strong, .spec-circle span';
   const HL_BLOCK_SEL = '.header-title, .header-author, .sec-head, .lead-line, p.prose, p.plain, .vbar-lead, .col-title, .sub-item-head, .clean-list li, table.open-table th, table.open-table td, .fig-title, .info-note span:last-child, .agenda-title, .agenda-desc';
   const REMOVABLE_BLOCK_SEL = 'tr, .agenda-item, .clean-list li, .header-thesis, .header-author, .lead-line, p.prose, p.plain, .vbar-lead, .info-note, .sec-wrap';
@@ -675,10 +676,11 @@
         } else if (!lastPagesHtml) {
           document.getElementById('docStage').innerHTML = '<div class="loading-box">아직 게시된 문서가 없습니다. 로컬 HTML에서 <b>배포하기</b>를 먼저 눌러 주세요.</div>';
         }
-        if (Array.isArray(data.items)) annotations = data.items;
+        if (Array.isArray(data.items)) { annotations = data.items.filter(it => it.quote !== LOCK_QUOTE); window.ac2Locks = data.items.filter(it => it.quote === LOCK_QUOTE); }
         renderNotesAndHighlights();
         const t = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        setSyncText(`실시간 동기화 (${t})`);
+        const lk = (typeof lockFresh === 'function' ? lockFresh(window.ac2Locks) : []).filter(it => typeof myLockId === 'undefined' || it.id !== myLockId);
+        setSyncText(lk.length ? `${lk[0].author} 님 편집 중 (${t})` : `실시간 동기화 (${t})`);
       }
     } catch (e) {
       setSyncText('연결 대기 중');
@@ -905,16 +907,96 @@
         (changed ? '\n\n주의: 그 뒤에 게시판 문서가 다시 게시되었습니다. 되살린 뒤 수정 반영하면 그 최신 내용을 덮어쓰게 됩니다.' : '') +
         '\n\n취소를 누르면 임시 보관 내용을 지웁니다.';
       if (confirm(msg)) {
-        document.getElementById('docStage').innerHTML = d.html;
-        indexBlocks();
-        draftOrigToggle();
-        draftBaseline = serverClean;
-        setSyncText('임시 보관 내용 되살림 (수정 반영 전)');
+        edLockAcquire().then(ok => {
+          if (!ok) { setSyncText('다른 사람이 편집 중이라 임시 보관 내용을 아직 되살리지 않음'); return; }
+          document.getElementById('docStage').innerHTML = d.html;
+          indexBlocks();
+          draftOrigToggle();
+          draftBaseline = serverClean;
+          setSyncText('임시 보관 내용 되살림 (수정 반영 전)');
+        });
       } else {
         localStorage.removeItem(DRAFT_KEY);
       }
     }, 300);
   })();
+</script>
+<script>
+  /* ===== 편집 잠금: 한 번에 한 사람만 편집 모드 ===== */
+  const LOCK_STALE_MS = 25 * 60 * 1000;   // 마지막 갱신 뒤 25분이 지나면 끝난 잠금으로 봄(창을 그냥 닫은 경우 대비)
+  const LOCK_BEAT_MS = 10 * 60 * 1000;    // 편집 중에는 10분마다 잠금 갱신
+  let myLockId = null, lockBeat = null, lockBusy = false;
+  function lockFmt(iso) { return new Date(iso).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }); }
+  function lockFresh(items) {
+    const now = Date.now();
+    return (items || []).filter(it => it && it.quote === LOCK_QUOTE && now - new Date(it.createdAt).getTime() < LOCK_STALE_MS)
+      .sort((a, b) => (new Date(a.createdAt) - new Date(b.createdAt)) || (a.id < b.id ? -1 : 1));
+  }
+  async function lockFetchActive() {
+    const res = await fetch(`${API_URL}?action=getDoc&docId=${encodeURIComponent(DOC_ID)}&_t=${Date.now()}`);
+    const data = await res.json();
+    return lockFresh(data.items);
+  }
+  function lockPost(body, keepalive) {
+    return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), keepalive: !!keepalive });
+  }
+  function lockNewItem(who) {
+    return { id: 'lock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), docId: DOC_ID, page: 1, blockIdx: -1,
+      startOffset: 0, endOffset: 0, quote: LOCK_QUOTE, note: '편집 중', color: 'lock', author: who, parentId: '', createdAt: new Date().toISOString() };
+  }
+  async function edLockAcquire() {
+    const who = ensureAuthor();
+    setSyncText('편집 잠금 확인 중...');
+    try {
+      const others = (await lockFetchActive()).filter(it => it.id !== myLockId);
+      if (others.length) {
+        alert(`${others[0].author} 님이 ${lockFmt(others[0].createdAt)}부터 편집 중이에요.\n편집이 끝나면 다시 눌러 주세요.`);
+        setSyncText(`${others[0].author} 님 편집 중`);
+        return false;
+      }
+      const item = lockNewItem(who);
+      await lockPost({ action: 'add', item });
+      const active = await lockFetchActive();
+      if (active.length && active[0].id !== item.id) {   // 거의 동시에 누른 경우 먼저 누른 사람이 편집
+        await lockPost({ action: 'delete', id: item.id });
+        alert(`${active[0].author} 님이 방금 편집을 시작했어요.`);
+        return false;
+      }
+      myLockId = item.id;
+      clearInterval(lockBeat);
+      lockBeat = setInterval(lockHeartbeat, LOCK_BEAT_MS);
+      return true;
+    } catch (e) {
+      alert('편집 잠금을 확인하지 못했어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.');
+      setSyncText('편집 잠금 확인 실패');
+      return false;
+    }
+  }
+  async function lockHeartbeat() {
+    if (!myLockId) return;
+    const old = myLockId;
+    const item = lockNewItem(ensureAuthor());
+    try { await lockPost({ action: 'add', item }); myLockId = item.id; await lockPost({ action: 'delete', id: old }); } catch (e) {}
+  }
+  function edLockRelease(keepalive) {
+    clearInterval(lockBeat); lockBeat = null;
+    if (!myLockId) return;
+    const id = myLockId; myLockId = null;
+    lockPost({ action: 'delete', id }, keepalive).catch(() => {});
+  }
+
+  const lockInnerToggle = toggleEditMode;
+  toggleEditMode = function () {
+    if (!isEditing) {
+      if (lockBusy) return;
+      lockBusy = true;
+      edLockAcquire().then(ok => { lockBusy = false; if (ok) lockInnerToggle(); });
+      return;
+    }
+    lockInnerToggle();
+    if (!isEditing) edLockRelease(false);
+  };
+  window.addEventListener('pagehide', () => edLockRelease(true));
 </script>
 </body>
 </html>
