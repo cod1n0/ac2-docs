@@ -209,6 +209,15 @@
     <button class="edit-only-btn" onmousedown="event.preventDefault(); deleteCurrentBlock()">줄/행 삭제</button>
     <button class="edit-only-btn" onmousedown="event.preventDefault(); duplicateCurrentBlock()">줄/행 추가</button>
     <button class="edit-only-btn" onmousedown="event.preventDefault(); undoDelete()">되돌리기</button>
+    <button class="edit-only-btn" title="커서가 있는 행 위에 빈 행 추가" onmousedown="event.preventDefault(); insertTableRow('above')">위에 행</button>
+    <button class="edit-only-btn" title="커서가 있는 행 아래에 빈 행 추가" onmousedown="event.preventDefault(); insertTableRow('below')">아래에 행</button>
+    <button class="edit-only-btn" title="커서가 있는 열 왼쪽에 빈 열 추가" onmousedown="event.preventDefault(); insertTableCol('left')">왼쪽에 열</button>
+    <button class="edit-only-btn" title="커서가 있는 열 오른쪽에 빈 열 추가" onmousedown="event.preventDefault(); insertTableCol('right')">오른쪽에 열</button>
+    <button class="edit-only-btn" title="커서가 있는 열 삭제" onmousedown="event.preventDefault(); deleteTableCol()">열 삭제</button>
+    <button class="edit-only-btn" title="선택한 글자 굵게 (Ctrl+B)" onmousedown="event.preventDefault(); applyTextFormat('bold')"><b>굵게</b></button>
+    <button class="edit-only-btn" title="선택한 글자 기울임 (Ctrl+I)" onmousedown="event.preventDefault(); applyTextFormat('italic')"><i>기울임</i></button>
+    <button class="edit-only-btn" title="선택한 글자 밑줄 (Ctrl+U)" onmousedown="event.preventDefault(); applyTextFormat('underline')"><u>밑줄</u></button>
+    <button class="edit-only-btn" title="선택한 글자의 굵게, 기울임, 밑줄 지우기" onmousedown="event.preventDefault(); applyTextFormat('removeFormat')">서식 지우기</button>
     <button class="edit-only-btn primary" onclick="publishRemoteDoc()">수정 반영(실시간 게시)</button>
     <button id="authorBtn" onclick="changeAuthor()">작성자: 미지정</button>
     <span class="swatch sw-yellow active" title="노랑" onclick="pickColor('yellow', this)"></span>
@@ -677,6 +686,113 @@
   updateAuthorBtn();
   fetchAll(false);
   setInterval(() => { if (!isEditing) fetchAll(true); }, 5000);
+</script>
+<script>
+  /* ===== 표 편집, 글자 서식 도구 ===== */
+  const TT_SCOPE = '#docStage ';
+  function ttRefresh() {
+    document.querySelectorAll(TT_SCOPE + EDITABLE_SEL).forEach(bindEditable);
+    if (typeof indexBlocks === 'function') indexBlocks();
+    if (typeof capturePristineFromDom === 'function') capturePristineFromDom();
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+  }
+  function ttActiveCell() {
+    const sel = window.getSelection();
+    let node = (sel && sel.rangeCount) ? sel.anchorNode : activeEl;
+    if (node && node.nodeType === 3) node = node.parentElement;
+    const cell = (node || activeEl)?.closest('td, th') || null;
+    if (cell && TT_SCOPE && !cell.closest(TT_SCOPE.trim())) return null;
+    return cell;
+  }
+  function ttNeedCell() {
+    if (!isEditing) return null;
+    const cell = ttActiveCell();
+    if (!cell) { alert('표 안의 칸에 커서를 올려 주세요.'); return null; }
+    return cell;
+  }
+  function ttHasMerged(table) {
+    return Array.from(table.querySelectorAll('td, th')).some(c => c.colSpan > 1 || c.rowSpan > 1);
+  }
+  function ttBlankCell(tag, ref) {
+    const c = document.createElement(tag);
+    if (ref && ref.className) c.className = ref.className;
+    c.setAttribute('spellcheck', 'false');
+    c.innerHTML = '<br>';
+    return c;
+  }
+  function insertTableRow(where) {
+    const cell = ttNeedCell(); if (!cell) return;
+    const row = cell.parentElement;
+    const copy = row.cloneNode(false);
+    Array.from(row.cells).forEach(c => {
+      const n = ttBlankCell(c.tagName.toLowerCase(), c);
+      if (c.colSpan > 1) n.colSpan = c.colSpan;
+      copy.appendChild(n);
+    });
+    row.parentNode.insertBefore(copy, where === 'above' ? row : row.nextSibling);
+    ttRefresh();
+    copy.cells[Math.min(cell.cellIndex, copy.cells.length - 1)]?.focus();
+  }
+  function ttWidth(el) {
+    const m = (el.style.width || '').match(/^([\d.]+)%$/);
+    return m ? parseFloat(m[1]) : null;
+  }
+  function insertTableCol(where) {
+    const cell = ttNeedCell(); if (!cell) return;
+    const table = cell.closest('table');
+    if (ttHasMerged(table)) { alert('합쳐진 칸이 있는 표에는 열을 추가할 수 없습니다. 행 추가만 사용해 주세요.'); return; }
+    const idx = cell.cellIndex;
+    Array.from(table.rows).forEach(tr => {
+      const ref = tr.cells[idx]; if (!ref) return;
+      const n = ttBlankCell(ref.tagName.toLowerCase(), ref);
+      const w = ttWidth(ref);
+      if (w !== null) { const half = Math.round(w / 2 * 10) / 10; ref.style.width = (w - half) + '%'; n.style.width = half + '%'; }
+      tr.insertBefore(n, where === 'left' ? ref : ref.nextSibling);
+    });
+    ttRefresh();
+  }
+  function deleteTableCol() {
+    const cell = ttNeedCell(); if (!cell) return;
+    const table = cell.closest('table');
+    if (ttHasMerged(table)) { alert('합쳐진 칸이 있는 표에서는 열을 삭제할 수 없습니다.'); return; }
+    const idx = cell.cellIndex;
+    if (table.rows[0].cells.length <= 1) { alert('마지막 남은 열은 삭제할 수 없습니다.'); return; }
+    const multi = [], widths = [];
+    Array.from(table.rows).forEach(tr => {
+      const c = tr.cells[idx]; if (!c) return;
+      const w = ttWidth(c);
+      const nb = tr.cells[idx + 1] || tr.cells[idx - 1];
+      if (w !== null && nb && ttWidth(nb) !== null) { widths.push({ el: nb, w: nb.style.width }); nb.style.width = (ttWidth(nb) + w) + '%'; }
+      multi.push({ node: c, parent: tr, next: c.nextSibling });
+      tr.removeChild(c);
+    });
+    undoStack.push({ multi, widths });
+    if (undoStack.length > 20) undoStack.shift();
+    activeEl = null;
+    ttRefresh();
+  }
+  const ttOrigUndo = undoDelete;
+  undoDelete = function () {
+    const top = undoStack[undoStack.length - 1];
+    if (top && top.multi) {
+      undoStack.pop();
+      top.multi.slice().reverse().forEach(it => it.parent.insertBefore(it.node, it.next));
+      (top.widths || []).forEach(x => { x.el.style.width = x.w; });
+      ttRefresh();
+      return;
+    }
+    ttOrigUndo();
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+  };
+  function applyTextFormat(cmd) {
+    if (!isEditing) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) { alert('서식을 바꿀 글자를 먼저 선택해 주세요.'); return; }
+    document.execCommand('styleWithCSS', false, false);
+    document.execCommand(cmd, false, null);
+    if (typeof capturePristineFromDom === 'function') capturePristineFromDom();
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+  }
 </script>
 </body>
 </html>
