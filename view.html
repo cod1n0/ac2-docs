@@ -218,6 +218,8 @@
     <button class="edit-only-btn" title="선택한 글자 기울임 (Ctrl+I)" onmousedown="event.preventDefault(); applyTextFormat('italic')"><i>기울임</i></button>
     <button class="edit-only-btn" title="선택한 글자 밑줄 (Ctrl+U)" onmousedown="event.preventDefault(); applyTextFormat('underline')"><u>밑줄</u></button>
     <button class="edit-only-btn" title="선택한 글자의 굵게, 기울임, 밑줄 지우기" onmousedown="event.preventDefault(); applyTextFormat('removeFormat')">서식 지우기</button>
+    <button class="edit-only-btn" title="선택한 글자 크게" onmousedown="event.preventDefault(); changeFontSize(1)">글자 크게</button>
+    <button class="edit-only-btn" title="선택한 글자 작게" onmousedown="event.preventDefault(); changeFontSize(-1)">글자 작게</button>
     <button class="edit-only-btn primary" onclick="publishRemoteDoc()">수정 반영(실시간 게시)</button>
     <button id="authorBtn" onclick="changeAuthor()">작성자: 미지정</button>
     <span class="swatch sw-yellow active" title="노랑" onclick="pickColor('yellow', this)"></span>
@@ -790,6 +792,35 @@
     if (!sel || !sel.rangeCount || sel.isCollapsed) { alert('서식을 바꿀 글자를 먼저 선택해 주세요.'); return; }
     document.execCommand('styleWithCSS', false, false);
     document.execCommand(cmd, false, null);
+    if (typeof capturePristineFromDom === 'function') capturePristineFromDom();
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+  }
+  /* 글자 크기: 선택한 글자를 span으로 감싸 pt 단위로 조절 */
+  function changeFontSize(dir) {
+    if (!isEditing) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) { alert('크기를 바꿀 글자를 먼저 선택해 주세요.'); return; }
+    const range = sel.getRangeAt(0);
+    let anc = range.commonAncestorContainer;
+    if (anc.nodeType === 3) anc = anc.parentElement;
+    const host = anc.closest('[contenteditable="true"]');
+    if (!host) { alert('편집할 수 있는 칸 안의 글자를 선택해 주세요.'); return; }
+    const startEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+    const curPt = parseFloat(getComputedStyle(startEl).fontSize) * 0.75;
+    const next = Math.max(6, Math.min(24, Math.round((curPt + dir * 0.5) * 2) / 2));
+    let span = anc.closest('span.tt-fs');
+    if (!(span && host.contains(span) && span.textContent === range.toString())) {
+      span = document.createElement('span');
+      span.className = 'tt-fs';
+      span.appendChild(range.extractContents());
+      span.querySelectorAll('span.tt-fs').forEach(inner => { inner.replaceWith(...inner.childNodes); });
+      range.insertNode(span);
+    }
+    span.style.fontSize = next + 'pt';
+    const r = document.createRange();
+    r.selectNodeContents(span);
+    sel.removeAllRanges();
+    sel.addRange(r);
     if (typeof capturePristineFromDom === 'function') capturePristineFromDom();
     if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
   }
