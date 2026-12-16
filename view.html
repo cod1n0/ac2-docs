@@ -248,7 +248,7 @@
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbxYpLhIpXEAelwnwhXxrSh3HTTSsF2RGIBIEZ-uTM5dNYKMuJgq9593brAyzJVsDYg/exec';
   const DOC_ID = new URLSearchParams(location.search).get('doc') || '2026-12-09-ac2-plan';
-  const EDITABLE_SEL = '.header-title, .header-meta-row, .header-thesis, .header-author, .sec-head, .lead-line, p.prose, p.plain, .vbar-lead, .col-title, .sub-item-head, .clean-list li, table.open-table th, table.open-table td, .fig-title, .info-note span:last-child, .agenda-title, .agenda-desc, .doc-footer';
+  const EDITABLE_SEL = '.header-title, .header-meta-row, .header-thesis, .header-author, .sec-head, .lead-line, p.prose, p.plain, .vbar-lead, .col-title, .sub-item-head, .clean-list li, table.open-table th, table.open-table td, .fig-title, .info-note span:last-child, .agenda-title, .agenda-desc, .doc-footer, .spec-head, .spec-sub, .spec-items, .spec-tag, .spec-circle strong, .spec-circle span';
   const HL_BLOCK_SEL = '.header-title, .header-author, .sec-head, .lead-line, p.prose, p.plain, .vbar-lead, .col-title, .sub-item-head, .clean-list li, table.open-table th, table.open-table td, .fig-title, .info-note span:last-child, .agenda-title, .agenda-desc';
   const REMOVABLE_BLOCK_SEL = 'tr, .agenda-item, .clean-list li, .header-thesis, .header-author, .lead-line, p.prose, p.plain, .vbar-lead, .info-note, .sec-wrap';
   const AUTO_PRUNE_SEL = '.header-thesis, .header-author, .lead-line, p.prose, p.plain, .vbar-lead, .info-note';
