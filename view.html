@@ -825,5 +825,96 @@
     if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
   }
 </script>
+<script>
+  /* ===== 편집 중 임시 보관 (브라우저 localStorage) ===== */
+  const DRAFT_KEY = 'ac2_draft_' + DOC_ID;
+  let draftBaseline = null;
+  let draftTimer = null;
+  let draftPublishing = false;
+  function draftHash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return String(h); }
+  function draftCleanHtml() {
+    const c = document.getElementById('docStage').cloneNode(true);
+    c.querySelectorAll('mark.hl-span').forEach(m => m.replaceWith(...m.childNodes));
+    c.querySelectorAll('*').forEach(el => {
+      ['data-orig-html', 'data-bidx', 'data-bound', 'data-svg-bound', 'contenteditable'].forEach(a => el.removeAttribute(a));
+    });
+    return Array.from(c.querySelectorAll('section.page')).map(s => s.outerHTML).join('\n\n');
+  }
+  function draftRead() { try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { return null; } }
+  function draftIsDirty() { return isEditing && draftBaseline !== null && draftCleanHtml() !== draftBaseline; }
+  function draftSaveNow() {
+    if (!isEditing || draftBaseline === null) return;
+    const html = draftCleanHtml();
+    if (html === draftBaseline) { localStorage.removeItem(DRAFT_KEY); return; }
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ html, base: draftHash(lastPagesHtml || ''), savedAt: new Date().toISOString() }));
+      setSyncText('편집 내용 임시 보관됨 (수정 반영 전)');
+    } catch (e) { setSyncText('임시 보관 실패: ' + e.message); }
+  }
+  function draftSchedule() { clearTimeout(draftTimer); draftTimer = setTimeout(draftSaveNow, 700); }
+  new MutationObserver(() => { if (isEditing && !draftPublishing) draftSchedule(); })
+    .observe(document.getElementById('docStage'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] });
+
+  const draftOrigToggle = toggleEditMode;
+  toggleEditMode = function () {
+    if (!isEditing) {
+      draftOrigToggle();
+      if (draftBaseline === null) draftBaseline = draftCleanHtml();
+      return;
+    }
+    if (!draftPublishing && draftIsDirty()) {
+      draftSaveNow();
+      if (confirm('수정한 내용을 아직 게시하지 않았어요. 지금 수정 반영(실시간 게시)할까요?\n\n취소를 누르면 편집을 닫고, 수정 내용은 이 브라우저에 임시 보관됩니다.')) {
+        publishRemoteDoc();
+        return;
+      }
+    }
+    draftOrigToggle();
+    draftBaseline = null;
+  };
+
+  const draftOrigPublish = publishRemoteDoc;
+  publishRemoteDoc = async function () {
+    clearTimeout(draftTimer);
+    draftPublishing = true;
+    try { await draftOrigPublish(); } finally { draftPublishing = false; }
+    if (document.getElementById('syncStatus').textContent === '본문 반영 완료') {
+      localStorage.removeItem(DRAFT_KEY);
+      draftBaseline = null;
+    } else {
+      draftSaveNow();
+    }
+  };
+
+  window.addEventListener('beforeunload', e => {
+    if (draftIsDirty()) { draftSaveNow(); e.preventDefault(); e.returnValue = ''; }
+  });
+
+  (function draftOfferRestore() {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (!lastPagesHtml && Date.now() - started < 20000) return;
+      clearInterval(timer);
+      const d = draftRead();
+      if (!d || !d.html || !lastPagesHtml) return;
+      const serverClean = draftCleanHtml();
+      if (d.html === serverClean) { localStorage.removeItem(DRAFT_KEY); return; }
+      const when = new Date(d.savedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const changed = d.base !== draftHash(lastPagesHtml);
+      const msg = `게시하지 않은 편집 내용이 이 브라우저에 남아 있어요 (${when} 보관).\n되살려서 편집 모드로 열까요?` +
+        (changed ? '\n\n주의: 그 뒤에 게시판 문서가 다시 게시되었습니다. 되살린 뒤 수정 반영하면 그 최신 내용을 덮어쓰게 됩니다.' : '') +
+        '\n\n취소를 누르면 임시 보관 내용을 지웁니다.';
+      if (confirm(msg)) {
+        document.getElementById('docStage').innerHTML = d.html;
+        indexBlocks();
+        draftOrigToggle();
+        draftBaseline = serverClean;
+        setSyncText('임시 보관 내용 되살림 (수정 반영 전)');
+      } else {
+        localStorage.removeItem(DRAFT_KEY);
+      }
+    }, 300);
+  })();
+</script>
 </body>
 </html>
