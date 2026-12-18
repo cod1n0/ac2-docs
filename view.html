@@ -382,6 +382,18 @@
     capturePristineFromDom();
   }
 
+  // Apps Script가 pagesHtml을 45,000자 셀로 나눠 저장함. 셀이 = + - @로 시작하면
+  // 시트가 수식으로 읽어 #ERROR!가 되므로, 경계 문자 앞에 공백을 넣어 막음.
+  const BOARD_CHUNK = 45000;
+  function guardChunkStarts(s) {
+    let pos = BOARD_CHUNK;
+    while (pos < s.length) {
+      if ('=+-@'.includes(s[pos])) s = s.slice(0, pos) + ' ' + s.slice(pos);
+      else pos += BOARD_CHUNK;
+    }
+    return s;
+  }
+
   async function publishRemoteDoc() {
     if (isEditing) capturePristineFromDom();
     const stageClone = document.getElementById('docStage').cloneNode(true);
@@ -394,7 +406,7 @@
     stageClone.querySelectorAll('[data-bound],[data-svg-bound],[spellcheck]').forEach(el => {
       el.removeAttribute('data-bound'); el.removeAttribute('data-svg-bound'); el.removeAttribute('spellcheck');
     });
-    const pagesHtml = Array.from(stageClone.querySelectorAll('section.page')).map(s => s.outerHTML).join('\n\n');
+    const pagesHtml = guardChunkStarts(Array.from(stageClone.querySelectorAll('section.page')).map(s => s.outerHTML).join('\n\n'));
     const titleEl = stageClone.querySelector('.header-title');
     const title = titleEl ? titleEl.textContent.trim() : currentDocMeta.title;
 
